@@ -1,0 +1,185 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>NeonList</title>
+<meta name="claude:search" content="NeonList is a phone-first to-do list app with a dashboard, task list, calendar with weekly stats, and settings. It has a neon look, a glowing 3D crystal and sound effects.">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#090b1a;--card:#141833;--tx:#eef0ff;--mu:#9aa0c8;--a:#35f2c0;--b:#8b5cff;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+:root.light{--bg:#eef0fb;--card:#fff;--tx:#161a35;--mu:#5d638a;--a:#08916f}
+*{box-sizing:border-box;margin:0}body{background:var(--bg);color:var(--tx);font:14px Sora,system-ui,sans-serif}
+main{max-width:460px;margin:auto;padding:16px 16px 100px}h1{font-size:26px;font-weight:800}h3{margin:18px 0 8px;font-size:15px}small{color:var(--mu)}
+.c,.t{background:var(--card);border-radius:20px;padding:14px;margin-bottom:10px;box-shadow:0 0 22px #8b5cff26}
+.in{animation:up .5s cubic-bezier(.2,1.3,.4,1) backwards}@keyframes up{from{opacity:0;transform:translateY(40px) scale(.95)}}
+.hero{background:linear-gradient(135deg,#3a1f8f,#0d6f68);color:#fff;border-radius:28px;position:relative;overflow:hidden;min-height:190px;padding:18px}
+.hero canvas{position:absolute;right:-20px;top:0;width:180px;height:180px}
+.bar{height:9px;background:#fff3;border-radius:9px;margin:8px 0;overflow:hidden}.bar i{display:block;height:100%;background:#35f2c0;box-shadow:0 0 12px #35f2c0;transition:width .7s}
+.g{display:flex;gap:8px;flex-wrap:wrap}.g>*{flex:1}.num{text-align:center}.num b{display:block;font-size:24px;color:var(--a)}
+button,input,select,textarea{font:inherit;color:var(--tx);background:var(--card);border:1px solid #8b5cff55;border-radius:14px;padding:10px 12px;max-width:100%}
+input,select,textarea{width:100%;font-size:16px}button{cursor:pointer}button:focus-visible{outline:2px solid var(--a)}
+.p{background:var(--a);color:#06140f;border:0;font-weight:600;box-shadow:0 0 16px var(--a)}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:8px 0}.chips button{white-space:nowrap}.on{background:var(--b)!important;color:#fff}
+.t{display:flex;gap:10px;align-items:flex-start;border-left:4px solid var(--a)}.t.High{border-color:#ff4d8d}.t.Medium{border-color:#ffc14d}
+.t>div{flex:1;min-width:0;overflow-wrap:anywhere}.done b{text-decoration:line-through;opacity:.5}.t button{padding:4px 9px;border:0;background:none}
+.drag{touch-action:none;cursor:grab;color:var(--mu);padding:4px}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;justify-content:space-around;align-items:center;background:var(--card);border-radius:24px 24px 0 0;padding:8px 8px calc(8px + env(safe-area-inset-bottom,0px))}
+nav button{border:0;background:none;font-size:11px}nav .on{border-radius:14px}nav .p{width:56px;height:56px;border-radius:50%;font-size:28px;margin-top:-30px;background:var(--a)}
+dialog{margin:auto auto 0;width:100%;max-width:460px;max-height:88%;border:0;border-radius:26px 26px 0 0;background:var(--bg);color:var(--tx);padding:18px}dialog>*{margin-bottom:8px}dialog[open]{animation:up .35s}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}.cal button{padding:8px 0}.dot{box-shadow:inset 0 -3px var(--a)}
+.wk{display:flex;gap:8px;height:100px;align-items:flex-end;text-align:center}.wk div{flex:1}.wk i{display:block;background:linear-gradient(var(--a),var(--b));border-radius:6px}
+#toast{position:fixed;left:16px;right:16px;bottom:calc(96px + env(safe-area-inset-bottom,0px));text-align:center}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.t{touch-action:pan-y;transition:transform .2s}button:active{transform:scale(.94)}
+.av{width:44px;height:44px;border-radius:50%;object-fit:cover;float:left;margin-right:10px;border:2px solid #35f2c0}
+.hero h1,.hero p,.hero b{position:relative;z-index:1;text-shadow:0 1px 8px #0009}
+.me{background:var(--b);color:#fff;margin-left:40px}.bot{margin-right:40px}</style></head><body><main id="app"></main><nav id="nav"></nav><div id="toast"></div><dialog id="dlg"></dialog>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const day=(d=new Date())=>new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10);
+let T=[],P={name:'',light:false,sound:true,cats:['Work','Personal','Study','Shopping']},page='home',cat='All',q='',pri='',sort='order',fdate='',sel=day(),month=new Date(),col=null,sync='Saved on this phone only',ac,undo;
+try{const s=JSON.parse(localStorage.neon);T=s.T;P=s.P}catch(e){}
+const local=()=>{try{localStorage.neon=JSON.stringify({T,P})}catch(e){}};
+const chain={},push=(id,v)=>{local();if(col)chain[id]=(chain[id]||Promise.resolve()).then(()=>v?col.doc(id).set(v):col.doc(id).delete()).catch(()=>toast('Cloud save failed'))};
+const save=t=>push(t.id,t),prefs=()=>{push('_prefs',P);render()};
+function beep(...f){if(!P.sound)return;ac=ac||new AudioContext();f.forEach((n,i)=>{const o=ac.createOscillator(),g=ac.createGain(),s=ac.currentTime+i*.09;o.type='triangle';o.frequency.value=n;g.gain.setValueAtTime(.12,s);g.gain.exponentialRampToValueAtTime(.001,s+.25);o.connect(g).connect(ac.destination);o.start(s);o.stop(s+.25)})}
+function toast(m,u){undo=u;$('#toast').innerHTML=`<div class="c in">${esc(m)} ${u?'<button data-a="undo">Undo</button>':''}</div>`;clearTimeout(toast.x);toast.x=setTimeout(()=>$('#toast').innerHTML='',4000)}
+function list(){let l=T.filter(t=>cat=='Archived'?t.arch:!t.arch);const n=day();
+ const f={All:()=>1,Today:t=>t.date==n,Upcoming:t=>t.date>n,Completed:t=>t.done,Pending:t=>!t.done,Starred:t=>t.star,Archived:()=>1}[cat]||(t=>t.cat==cat);
+ l=l.filter(t=>f(t)&&(!pri||t.pri==pri)&&(!fdate||t.date==fdate)&&(t.title+t.desc).toLowerCase().includes(q.toLowerCase()));
+ const r={High:0,Medium:1,Low:2};
+ return l.sort({order:(a,b)=>a.order-b.order,new:(a,b)=>b.made-a.made,old:(a,b)=>a.made-b.made,due:(a,b)=>(a.date||'9').localeCompare(b.date||'9'),pri:(a,b)=>r[a.pri]-r[b.pri]}[sort])}
+const card=(t,i)=>`<div class="t in ${t.pri} ${t.done?'done':''}" data-id="${t.id}" style="animation-delay:${Math.min(i,6)*.06}s">
+<button data-a="done" aria-label="Toggle complete">${t.done?'✅':'⭕'}</button><div data-a="edit"><b>${esc(t.title)}</b><br><small>${esc([t.cat,t.date,t.time,t.rep].filter(Boolean).join(' · '))}</small><br><small>${esc(t.desc)}</small>
+${(t.subs||[]).map((s,j)=>`<div data-a="sub" data-j="${j}">${s.d?'☑':'☐'} ${esc(s.x)}</div>`).join('')}</div>
+<button data-a="star" aria-label="Important">${t.star?'⭐':'☆'}</button>${sort=='order'&&page=='tasks'?'<span class="drag">☰</span>':''}</div>`;
+const cards=l=>l.map(card).join('')||'<div class="c"><small>No tasks here. Tap + to add one.</small></div>';
+const opts=(a,v)=>a.map(x=>`<option ${x==v?'selected':''}>${esc(x)}</option>`).join('');
+const TH={Neon:null,Sunset:['#ff8a5c','#d6336c'],Ocean:['#22b8f0','#4263eb'],Candy:['#f06595','#9c36b5']};
+const av=()=>/^data:image\/jpeg;base64,[\w+\/=]+$/.test(P.photo)?`<img class="av" src="${P.photo}" alt="Profile photo">`:'';
+const views={
+home(){const a=T.filter(t=>!t.arch),d=a.filter(t=>t.done).length,p=a.length?Math.round(d/a.length*100):0,h=new Date().getHours();
+ return `<div class="hero in"><canvas id="gem"></canvas>${av()}<b>⚡ NeonList</b><h1>Good ${h<12?'morning':h<17?'afternoon':'evening'}!<br>${esc(P.name)}</h1><p>${new Date().toDateString()}</p><div class="bar"><i style="width:${p}%"></i></div>${p}% complete</div>
+<h3>Overview</h3><div class="g">${[['Total',a.length],['Done',d],['Pending',a.length-d]].map((x,i)=>`<div class="c num in" style="animation-delay:${.1+i*.1}s"><b>${x[1]}</b>${x[0]}</div>`).join('')}</div>
+<button class="p" data-a="add" style="width:100%">+ Quick add task</button><button data-a="chat" style="width:100%;margin-top:8px">💬 Add by chat</button><h3>Today</h3>${cards(a.filter(t=>t.date==day()))}`},
+tasks(){return `<h1>My tasks</h1><br><input id="q" placeholder="Search tasks" value="${esc(q)}"><div class="chips">${['All','Today','Upcoming','Pending','Completed','Starred',...P.cats,'Archived'].map(c=>`<button class="${c==cat?'on':''}" data-a="cat" data-v="${esc(c)}">${esc(c)}</button>`).join('')}</div>
+<div class="g"><select id="pri" aria-label="Priority"><option value="">Any priority</option>${opts(['High','Medium','Low'],pri)}</select><select id="sort" aria-label="Sort">${[['order','My order'],['new','Newest'],['old','Oldest'],['due','Deadline'],['pri','Priority']].map(x=>`<option value="${x[0]}" ${x[0]==sort?'selected':''}>${x[1]}</option>`).join('')}</select></div><br><div class="g"><input id="fd8" type="date" aria-label="Filter by date" value="${fdate}">${fdate?'<button data-a="nodate">Clear date</button>':''}</div><br><div id="list">${cards(list())}</div>`},
+cal(){const y=month.getFullYear(),m=month.getMonth(),n=new Date(y,m+1,0).getDate();let g='<i></i>'.repeat(new Date(y,m,1).getDay());
+ for(let i=1;i<=n;i++){const k=day(new Date(y,m,i));g+=`<button class="${k==sel?'on':''} ${T.some(t=>t.date==k&&!t.arch)?'dot':''}" data-a="day" data-v="${k}">${i}</button>`}
+ const w=[...Array(7)].map((_,i)=>{const d=new Date();d.setDate(d.getDate()-6+i);return[d,T.filter(t=>t.done&&t.doneOn==day(d)).length]}),mx=Math.max(1,...w.map(x=>x[1]));
+ return `<h1>Calendar</h1><div class="c in"><div class="g"><button data-a="mon" data-v="-1" aria-label="Previous month">‹</button><b class="num">${month.toLocaleString('en',{month:'long',year:'numeric'})}</b><button data-a="mon" data-v="1" aria-label="Next month">›</button></div><br><div class="cal">${g}</div></div><h3>Daily stats: ${sel}</h3><div class="g">${(()=>{const l=T.filter(t=>t.date==sel&&!t.arch),d=l.filter(t=>t.done).length;return[['Tasks',l.length],['Done',d],['Pending',l.length-d]].map(x=>`<div class="c num"><b>${x[1]}</b>${x[0]}</div>`).join('')})()}</div>${cards(T.filter(t=>t.date==sel&&!t.arch))}
+<h3>Weekly report: ${w.reduce((s,x)=>s+x[1],0)} done</h3><div class="c wk">${w.map(x=>`<div>${x[1]}<i style="height:${x[1]/mx*55+3}px"></i><small>${'SMTWTFS'[x[0].getDay()]}</small></div>`).join('')}</div>`},
+set(){return `<h1>Settings</h1><h3>Profile</h3>${av()}<label>Profile photo<input id="photo" type="file" accept="image/*"></label><input id="name" placeholder="Your name" value="${esc(P.name)}"><small>${esc([P.email,P.phone].filter(Boolean).join(' · '))}</small><h3>App theme</h3><div class="c g">${Object.keys(TH).map(k=>`<button class="${(P.theme||'Neon')==k?'on':''}" data-a="theme" data-v="${k}">${k}</button>`).join('')}</div><h3>Preferences</h3><div class="c g"><button data-a="light">${P.light?'🌙 Dark mode':'☀️ Light mode'}</button><button data-a="sound">Sound: ${P.sound?'on':'off'}</button><button data-a="notify">Allow notifications</button><button data-a="remind">Reminders: ${P.remind===false?'off':'on'}</button></div>
+<h3>Custom category</h3><input id="newcat" placeholder="Type a name, then press Enter"><h3>Data</h3><div class="c g"><button data-a="export">Export tasks</button><button data-a="clear">Clear all data</button><button data-a="logout">Log out</button><label>Restore from backup file<input id="restore" type="file" accept=".json"></label></div><small>${sync}. Reminders work only while the app is open.<br></small><h3>About app</h3><div class="c"><b>⚡ NeonList 1.0</b><br><small>A to-do app with priorities, calendar, reminders and weekly reports.</small></div>`}};
+function render(){const h=document.documentElement;h.className=P.light?'light':'';const c=TH[P.theme];['--a','--b'].forEach((k,i)=>c?h.style.setProperty(k,c[i]):h.style.removeProperty(k));$('#app').innerHTML=views[page]();
+ $('#nav').innerHTML=[['home','🏠','Home'],['tasks','📋','Tasks'],['+'],['cal','📅','Calendar'],['set','⚙️','Settings']].map(n=>n[1]?`<button class="${page==n[0]?'on':''}" data-a="go" data-v="${n[0]}">${n[1]}<br>${n[2]}</button>`:'<button class="p" data-a="add" aria-label="Add task">+</button>').join('');gem()}
+let R,S,M,C;function gem(){const c=$('#gem');if(!c||!window.THREE)return;try{if(!R){R=new THREE.WebGLRenderer({alpha:true,antialias:true});R.setSize(180,180);S=new THREE.Scene();C=new THREE.PerspectiveCamera(45,1);C.position.z=4;M=new THREE.Mesh(new THREE.IcosahedronGeometry(1.1,0),new THREE.MeshStandardMaterial({color:0xffffff,flatShading:true,metalness:.4,roughness:.25}));const a=new THREE.PointLight(0x35f2c0,2),b=new THREE.PointLight(0xc04dff,2);a.position.set(3,2,3);b.position.set(-3,-2,2);S.add(M,a,b);(function spin(){requestAnimationFrame(spin);M.rotation.x+=.006;M.rotation.y+=.01;M.scale.multiplyScalar(.93).addScalar(.07);R.render(S,C)})()}
+ R.domElement.style.cssText='position:absolute;right:-20px;top:0';c.replaceWith(R.domElement);R.domElement.id='gem'}catch(e){}}
+function edit(t){const d=$('#dlg');d.innerHTML=`<h3>${t?'Edit':'New'} task</h3><input id="ft" placeholder="Title" value="${esc(t?.title)}"><textarea id="fd" placeholder="Description">${esc(t?.desc)}</textarea>
+<div class="g"><input id="fdate" type="date" aria-label="Due date" value="${t?t.date:day()}"><input id="ftime" type="time" aria-label="Due time" value="${t?.time||''}"></div>
+<div class="g"><select id="fp" aria-label="Priority">${opts(['Low','Medium','High'],t?.pri||'Medium')}</select><select id="fc" aria-label="Category">${opts(P.cats,t?.cat)}</select><select id="fr" aria-label="Repeat"><option value="">No repeat</option>${opts(['Daily','Weekly','Monthly'],t?.rep)}</select></div>
+<textarea id="fs" placeholder="Subtasks, one per line">${esc((t?.subs||[]).map(s=>s.x).join('\n'))}</textarea><div class="g"><button class="p" data-a="ok" data-v="${t?.id||''}">Save task</button><button data-a="close">Cancel</button>${t?`<button data-a="arch" data-v="${t.id}">${t.arch?'Unarchive':'Archive'}</button><button data-a="del" data-v="${t.id}">Delete</button>`:''}</div>`;d.showModal()}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b)return;const a=b.dataset.a,v=b.dataset.v,t=T.find(x=>x.id==(b.closest('[data-id]')?.dataset.id||v)),close=()=>$('#dlg').close();
+ if(a=='go'){page=v;beep(500);render();scrollTo(0,0)}
+ else if(a=='add')edit();else if(a=='edit')edit(t);else if(a=='close')close();
+ else if(a=='ok'){const title=$('#ft').value.trim();if(!title)return toast('Add a title first');const n=t||{id:'t'+Date.now(),made:Date.now(),order:Date.now()};
+  Object.assign(n,{title,desc:$('#fd').value,date:$('#fdate').value,time:$('#ftime').value,pri:$('#fp').value,cat:$('#fc').value,rep:$('#fr').value,reminded:false,subs:$('#fs').value.split('\n').filter(x=>x.trim()).map(x=>({x,d:!!n.subs?.find(s=>s.x==x)?.d}))});if(!t)T.push(n);save(n);close();beep(520,780);render()}
+ else if(a=='done'){t.done=!t.done;t.doneOn=t.done?day():'';
+  if(t.done){beep(660,880,1320);zap();M&&M.scale.set(1.5,1.5,1.5);if(t.rep&&!t.spawned){t.spawned=true;const d=new Date((t.date||day())+'T12:00');t.rep=='Monthly'?d.setMonth(d.getMonth()+1):d.setDate(d.getDate()+(t.rep=='Daily'?1:7));const n={...t,id:'t'+Date.now(),done:false,doneOn:'',spawned:false,reminded:false,date:day(d),subs:t.subs.map(s=>({x:s.x}))};T.push(n);save(n)}}save(t);render()}
+ else if(a=='star'){t.star=!t.star;save(t);beep(900);render()}
+ else if(a=='sub'){const s=t.subs[b.dataset.j];s.d=!s.d;save(t);render()}
+ else if(a=='arch'){t.arch=!t.arch;save(t);close();render()}
+ else if(a=='del'){T=T.filter(x=>x!=t);push(t.id);close();beep(300,200);render();toast('Task deleted',t)}
+ else if(a=='undo'){T.push(undo);save(undo);$('#toast').innerHTML='';render()}
+ else if(a=='chat')chat();else if(a=='say')say(v);else if(a=='send')say($('#msg').value);
+ else if(a=='nodate'){fdate='';render()}
+ else if(a=='theme'){P.theme=v;prefs()}else if(a=='remind'){P.remind=P.remind===false;prefs()}
+ else if(a=='cat'){cat=v;render()}else if(a=='day'){sel=v;render()}
+ else if(a=='mon'){month=new Date(month.getFullYear(),month.getMonth()+ +v,1);render()}
+ else if(a=='light'){P.light=!P.light;prefs()}else if(a=='sound'){P.sound=!P.sound;prefs()}
+ else if(a=='notify'){window.Notification?Notification.requestPermission().then(r=>toast(r=='granted'?'Reminders enabled':'In-app reminders will show')):toast('In-app reminders will show')}
+ else if(a=='export'){dl?dl.save({filename:'neonlist.json',data:JSON.stringify(T,null,2)}).catch(()=>toast('Export cancelled')):(()=>{const l=document.createElement('a');l.href=URL.createObjectURL(new Blob([JSON.stringify(T,null,2)],{type:'application/json'}));l.download='neonlist.json';l.click()})()}
+ else if(a=='logout'){try{localStorage.removeItem('neonUser')}catch(x){}location.reload()}
+ else if(a=='clear'){if(b.dataset.sure){T.forEach(x=>push(x.id));T=[];local();render()}else{b.dataset.sure=1;b.textContent='Tap again to delete all'}}});
+document.addEventListener('input',e=>{if(e.target.id=='q'){q=e.target.value;$('#list').innerHTML=cards(list())}});
+document.addEventListener('change',e=>{const{id,value}=e.target;if(id=='fd8'){fdate=value;render()}if(id=='pri'){pri=value;render()}if(id=='sort'){sort=value;render()}if(id=='name'){P.name=value;prefs()}if(id=='newcat'&&value.trim()&&!P.cats.includes(value.trim())){P.cats.push(value.trim());prefs();toast('Category added')}});
+document.addEventListener('change',async e=>{if(e.target.id!='restore'||!e.target.files[0])return;try{const l=JSON.parse(await e.target.files[0].text());if(!Array.isArray(l))throw 0;let n=0;
+ l.forEach((x,i)=>{if(!x||typeof x.title!='string')return;const id=/^t\w+$/.test(x.id)?x.id:'t'+Date.now()+i;const t={...x,id,desc:String(x.desc||''),pri:['Low','Medium','High'].includes(x.pri)?x.pri:'Medium',subs:Array.isArray(x.subs)?x.subs:[],made:+x.made||Date.now(),order:+x.order||Date.now()+i};const j=T.findIndex(y=>y.id==id);j<0?T.push(t):T[j]=t;save(t);n++});render();toast(n+' tasks restored')}catch(x){toast('This is not a NeonList backup file')}});
+function chat(){const d=$('#dlg');d.innerHTML=`<h3>How can I help you today?</h3><div id="log"><div class="c bot in">Type a task, like: Gym tomorrow 6pm high</div></div><div class="chips">${['Study today 5pm','Buy milk tomorrow','Drink water today daily'].map(x=>`<button data-a="say" data-v="${x}">${x}</button>`).join('')}</div><input id="msg" placeholder="Type your task"><div class="g"><button class="p" data-a="send">Send</button><button data-a="close">Close</button></div>`;d.showModal()}
+function say(x){x=String(x||'').trim();if(!x)return;let title=x,date=day(),time='',pri='Medium',rep='',c=P.cats[1]||P.cats[0];
+ const take=re=>{const m=title.match(re);if(m)title=title.replace(re,' ');return m};
+ if(take(/\btomorrow\b/i)){const d=new Date();d.setDate(d.getDate()+1);date=day(d)}else take(/\btoday\b/i);
+ const m=take(/\b(\d{1,2})(?::(\d\d))?\s*(am|pm)\b/i);if(m&&+m[1]>0&&+m[1]<13){const h=+m[1]%12+(m[3].toLowerCase()=='pm'?12:0);time=String(h).padStart(2,'0')+':'+(m[2]||'00')}
+ const p=take(/\b(high|low)\b/i);if(p)pri=p[1][0].toUpperCase()+p[1].slice(1).toLowerCase();
+ const q=take(/\b(daily|weekly|monthly)\b/i);if(q)rep=q[1][0].toUpperCase()+q[1].slice(1).toLowerCase();
+ P.cats.forEach(k=>{if(title.toLowerCase().split(/\s+/).includes(k.toLowerCase()))c=k});
+ title=title.replace(/\s+/g,' ').trim()||x;const t={id:'t'+Date.now(),made:Date.now(),order:Date.now(),title,desc:'',date,time,pri,rep,cat:c,subs:[]};T.push(t);save(t);beep(520,780);render();
+ $('#log').innerHTML+=`<div class="c me in">${esc(x)}</div><div class="c bot in">Added: <b>${esc(title)}</b><br><small>${esc([date,time,pri,c,rep].filter(Boolean).join(', '))}</small></div>`;$('#msg').value=''}
+document.addEventListener('keydown',e=>{if(e.key=='Enter'&&e.target.id=='msg')say(e.target.value)});
+document.addEventListener('change',e=>{const f=e.target.id=='photo'&&e.target.files[0];if(!f)return;const i=new Image();i.onload=()=>{const c=document.createElement('canvas'),n=Math.min(i.width,i.height);c.width=c.height=128;c.getContext('2d').drawImage(i,(i.width-n)/2,(i.height-n)/2,n,n,0,0,128,128);P.photo=c.toDataURL('image/jpeg',.8);URL.revokeObjectURL(i.src);prefs()};i.onerror=()=>toast('Could not read that image');i.src=URL.createObjectURL(f)});
+let sw,swiped=0;
+document.addEventListener('pointerdown',e=>{const c=e.target.closest('.t');sw=c&&!e.target.closest('button,.drag')?{c,x:e.clientX,y:e.clientY,d:0}:null});
+document.addEventListener('pointermove',e=>{if(!sw)return;const d=e.clientX-sw.x;if(Math.abs(d)>15&&Math.abs(d)>Math.abs(e.clientY-sw.y)){sw.d=d;sw.c.style.transform=`translateX(${d}px)`}});
+document.addEventListener('pointerup',()=>{if(!sw)return;const{c,d}=sw;sw=null;c.style.transform='';if(Math.abs(d)>15)swiped=Date.now();if(d>90)c.querySelector('[data-a=done]').click();else if(d<-90){const t=T.find(y=>y.id==c.dataset.id);if(!t)return;T=T.filter(y=>y!=t);push(t.id);beep(300,200);render();toast('Task deleted',t)}});
+document.addEventListener('pointercancel',()=>{if(sw)sw.c.style.transform='';sw=null});
+document.addEventListener('click',e=>{if(e.isTrusted&&Date.now()-swiped<300){e.stopPropagation();e.preventDefault()}},true);
+function zap(){if(P.sound&&ac){const n=ac.sampleRate*.5,buf=ac.createBuffer(1,n,ac.sampleRate),a=buf.getChannelData(0);for(let i=0;i<n;i++)a[i]=(Math.random()*2-1)*Math.pow(1-i/n,3);const src=ac.createBufferSource(),f=ac.createBiquadFilter(),g=ac.createGain();f.type='lowpass';f.frequency.value=900;g.gain.value=.35;src.buffer=buf;src.connect(f).connect(g).connect(ac.destination);src.start()}
+ if(matchMedia('(prefers-reduced-motion:reduce)').matches)return;
+ const c=document.createElement('canvas'),W=c.width=innerWidth,H=c.height=innerHeight,x=c.getContext('2d');c.style.cssText='position:fixed;left:0;top:0;pointer-events:none;z-index:15';document.body.append(c);
+ x.fillStyle='rgba(139,92,255,.25)';x.fillRect(0,0,W,H);x.strokeStyle='#fff';x.shadowColor='#35f2c0';x.shadowBlur=25;
+ const bolt=(px,py,end,w)=>{x.lineWidth=w;x.beginPath();x.moveTo(px,py);while(py<end){px+=Math.random()*70-35;py+=20+Math.random()*30;x.lineTo(px,py);if(w>3&&Math.random()<.2){x.stroke();bolt(px,py,py+120,2);x.lineWidth=w;x.beginPath();x.moveTo(px,py)}}x.stroke()};
+ bolt(W*.3,0,H*.75,5);bolt(W*.7,0,H*.6,4);c.animate([{opacity:1},{opacity:.4},{opacity:.9},{opacity:0}],600).onfinish=()=>c.remove()}
+let drag;document.addEventListener('pointerdown',e=>{if(e.target.matches('.drag')){drag=e.target.parentNode;drag.style.opacity=.6;e.target.setPointerCapture(e.pointerId)}});
+document.addEventListener('pointermove',e=>{if(!drag)return;const o=document.elementFromPoint(e.clientX,e.clientY)?.closest('.t');if(o&&o!=drag&&o.parentNode==drag.parentNode)o[drag.compareDocumentPosition(o)&4?'after':'before'](drag)});
+const drop=()=>{if(!drag)return;const els=[...drag.parentNode.children],ts=els.map(x=>T.find(t=>t.id==x.dataset.id)),o=ts.map(t=>t.order).sort((a,b)=>a-b);ts.forEach((t,i)=>{t.order=o[i];save(t)});drag=null;render()};
+addEventListener('pointerup',drop);addEventListener('pointercancel',drop);
+setInterval(()=>{const now=Date.now();if(P.remind!==false)T.forEach(t=>{if(!t.done&&!t.reminded&&t.date&&t.time&&new Date(t.date+'T'+t.time)<=now){t.reminded=true;save(t);beep(880,880,880);toast('Reminder: '+t.title);try{new Notification('NeonList',{body:t.title})}catch(e){}}})},20000);
+let dl;render();
+(async()=>{if(!window.claude)return;dl=await claude.use('downloads');const db=await claude.use('db'),user=await claude.use('user'),id=await user?.id();if(!db||!id)return;
+ const c=db.collection('data/users/'+id);let first=true;
+ c.onSnapshot(s=>{if(first&&s.metadata?.fromCache)return;const docs=s.docs.map(d=>({...d.data()})),remote=docs.filter(d=>d.id),p=s.docs.find(d=>d.id=='_prefs');
+  col=c;sync='Synced to your Claude account';if(p)P={...P,...p.data()};
+  if(first&&!docs.length&&T.length)T.forEach(save);else T=remote;first=false;local();if(!$('#dlg').open&&!drag&&!['INPUT','SELECT'].includes(document.activeElement.tagName))render()},()=>{sync='Cloud sync unavailable';})})();
+</script><div id="gate" hidden style="position:fixed;inset:0;z-index:20;background:var(--bg);overflow:auto;padding:calc(24px + env(safe-area-inset-top,0px)) 20px 24px">
+<form id="lf" class="c in" style="max-width:420px;margin:8vh auto;display:grid;gap:12px">
+<h1>⚡ NeonList</h1><small>Sign in to start your list</small>
+<input name="name" placeholder="Your name" autocomplete="name" required>
+<input name="email" type="email" placeholder="Email" autocomplete="email" required>
+<input name="phone" type="tel" placeholder="Phone number" autocomplete="tel" pattern="\+?[0-9 \-]{10,15}" title="10 to 15 digits" required>
+<small>Your name, email and phone number are sent to the app owner.</small>
+<button class="p">Continue</button><small id="le" role="alert"></small></form></div>
+<script>
+(()=>{const g=document.getElementById('gate'),f=document.getElementById('lf');let u;try{u=localStorage.neonUser}catch(e){}
+if(!u)g.hidden=false;
+let direct=false;f.onsubmit=async e=>{if(direct){setTimeout(()=>{P.name=f.elements.namedItem('name').value.trim();P.email=f.elements.email.value;P.phone=f.elements.phone.value;prefs();try{localStorage.neonUser=f.elements.email.value}catch(x){}g.hidden=true},300);return}e.preventDefault();const b=f.querySelector('button'),m=document.getElementById('le'),d=new FormData(f);b.disabled=true;m.textContent='Signing in…';
+try{const r=await fetch('https://formspree.io/f/xdezwqjd',{method:'POST',body:d,headers:{Accept:'application/json'}});if(!r.ok){const j=await r.json().catch(()=>({}));throw new Error('Formspree '+r.status+': '+(j.error||(j.errors||[]).map(z=>z.message).join(', ')||'request rejected'))}
+P.name=d.get('name').trim();P.email=d.get('email');P.phone=d.get('phone');prefs();try{localStorage.neonUser=d.get('email')}catch(x){}g.hidden=true}
+catch(x){direct=true;f.action='https://formspree.io/f/xdezwqjd';f.method='post';f.target='_blank';f.querySelector('button').textContent='Send and continue';m.textContent=(x.message.startsWith('Formspree')?x.message:'Direct send was blocked.')+' Tap the button again to send in a new tab.'}b.disabled=false}})();
+</script>
+<script>
+(()=>{const g=document.getElementById('gate'),f=document.getElementById('lf'),msg=document.getElementById('le'),btn=f.querySelector('button.p'),signup=f.onsubmit;
+const tabs=document.createElement('div');tabs.className='g';tabs.innerHTML='<button type="button">Sign up</button><button type="button">Log in</button>';f.querySelector('h1').after(tabs);
+const pw=document.createElement('input');pw.type='password';pw.placeholder='Password (at least 6 characters)';pw.required=true;pw.minLength=6;btn.before(pw);
+const name=f.elements.namedItem('name'),email=f.elements.email,phone=f.elements.phone,note=[...f.querySelectorAll('small')];
+let login=false,mine='';
+const accounts=()=>{try{return JSON.parse(localStorage.neonAcc||'{}')}catch(e){return{}}};
+const hash=async(e,p)=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(e+'|'+p)))].map(b=>b.toString(16).padStart(2,'0')).join('');
+function mode(l){login=l;[name,phone].forEach(x=>{x.hidden=x.disabled=l});note[0].textContent=l?'Welcome back':'Create your account';note[1].hidden=l;btn.textContent=l?'Log in':'Create account';msg.textContent='';[...tabs.children].forEach((b,i)=>b.className=(i==1)==l?'on':'')}
+tabs.children[0].onclick=()=>mode(false);tabs.children[1].onclick=()=>mode(true);mode(Object.keys(accounts()).length>0);
+f.onsubmit=e=>{const id=email.value.trim().toLowerCase(),a=accounts();
+ if(login){e.preventDefault();hash(id,pw.value).then(h=>{if(a[id]!==h){msg.textContent='Wrong email or password on this phone.';return}try{localStorage.neonUser=id}catch(x){}P.email=id;prefs();f.reset();g.hidden=true});return}
+ if(a[id]&&mine!=id){e.preventDefault();msg.textContent='Account already exists. Use Log in.';return}
+ mine=id;hash(id,pw.value).then(h=>{a[id]=h;try{localStorage.neonAcc=JSON.stringify(a)}catch(x){}});return signup(e)};
+function intro(){if(!window.THREE||matchMedia('(prefers-reduced-motion:reduce)').matches)return;
+ const o=document.createElement('div');o.style.cssText='position:fixed;inset:0;z-index:30;background:#090b1a;display:grid;place-content:center;text-align:center;color:#fff';
+ let r;try{r=new THREE.WebGLRenderer({alpha:true,antialias:true})}catch(e){return}r.setSize(300,300);
+ o.append(r.domElement);o.insertAdjacentHTML('beforeend','<h1 class="in" style="animation-delay:.6s">⚡ NeonList</h1>');document.body.append(o);
+ const s=new THREE.Scene(),c=new THREE.PerspectiveCamera(45,1);c.position.z=5;
+ const geo=new THREE.BoxGeometry(1.4,1.4,1.4),m=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color:0xffffff,metalness:.5,roughness:.2}));
+ m.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo),new THREE.LineBasicMaterial({color:0x35f2c0})));
+ const a=new THREE.PointLight(0x35f2c0,2),b=new THREE.PointLight(0xc04dff,2);a.position.set(3,2,3);b.position.set(-3,-2,2);s.add(m,a,b);
+ const t0=performance.now();let end=false;const stop=()=>{if(end)return;end=true;o.animate([{opacity:1},{opacity:0}],350).onfinish=()=>{o.remove();r.dispose();r.forceContextLoss()}};o.onclick=stop;
+ (function loop(n){if(end)return;const t=Math.min(1,(n-t0)/2400),k=1-Math.pow(1-t,3);m.rotation.set(k*Math.PI*2+.5,k*Math.PI*4+.7,0);m.scale.setScalar(t<.8?.1+k*.95:1.04+(t-.8)*8);r.render(s,c);t<1?requestAnimationFrame(loop):stop()})(t0)}
+new MutationObserver(()=>{if(g.hidden)intro()}).observe(g,{attributes:true,attributeFilter:['hidden']});
+if(g.hidden)intro()})();
+</script>
+</body></html>
